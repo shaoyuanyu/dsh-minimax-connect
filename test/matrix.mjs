@@ -1,32 +1,42 @@
 /**
  * Compatibility, measured against the versions that actually matter.
  *
- * The target is one plugin: written against the newest DSH line, and still
- * running on the older ones. So the matrix runs the newest first — that is the
- * version the code is written for — then walks back to the oldest version this
- * plugin still claims. `alpha.2` is not in the walk: it is a different line
- * (`0.2.2-*`) that nobody here runs, and supporting it would mean carrying
- * alpha-only branches for a version that is not on the machine.
+ * The target is one plugin and one line: this fork is written for DSH
+ * 0.3.0-rc.1 and does not claim 0.2. The matrix therefore runs the running
+ * installation's own packages when `.apicheck/extracted/` is absent, and falls
+ * back to that scratch tree when it is present.
  *
  * Every verdict comes from that version's own package, never from our notes.
  *
  * Run with:  node test/matrix.mjs
+ *
+ * When it reads the running Desktop installation instead of the scratch tree,
+ * use DSH's own Electron Node, because an ordinary Node cannot read app.asar:
+ *
+ *   ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/matrix.mjs
  */
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
 
-// Newest first: the version the code is written for, then down to the floor.
-const NEWEST = '0.2.1-rc.5';
-const FLOOR = '0.2.1-rc.2';
-const VERSIONS = ['0.2.1-rc.5', '0.2.1-rc.4', '0.2.1-rc.3', '0.2.1-rc.2'];
+// The one version this fork claims, and where to find it.
+const NEWEST = '0.3.0-rc.1';
+const FLOOR = NEWEST;
+const VERSIONS = [NEWEST];
 const root = new URL('../.apicheck/extracted/', import.meta.url);
+const install = process.env.DSH_INSTALL_DIR;
 
 const exists = (url) => fs.existsSync(fileURLToPath(url));
-const dir = (pkg, version) => new URL(`deepseek-ai-${pkg}-${version}/package/`, root);
+const dir = (pkg, version) => {
+  const extracted = new URL(`deepseek-ai-${pkg}-${version}/package/`, root);
+  if (exists(extracted)) return extracted;
+  if (install === undefined || install === '') throw new Error(`no ${pkg}@${version}: .apicheck/extracted/ is absent and DSH_INSTALL_DIR is unset`);
+  return pathToFileURL(`${join(dirname(install), pkg)}/`);
+};
 
-if (!exists(root)) {
-  console.log('SKIP: .apicheck/extracted/ is not present (scratch tree from the upgrade work).');
+if (!exists(root) && (install === undefined || install === '')) {
+  console.log('SKIP: neither .apicheck/extracted/ nor DSH_INSTALL_DIR is available.');
   process.exit(0);
 }
 
@@ -46,6 +56,15 @@ const SETTINGS_FORBIDDEN = ['installSection'];
 const LLM_REQUIRED = ['registerAdapter', 'registerConfigurableProviders'];
 const LLM_EXPORTS = ['resolveImageAttachmentAccess'];
 const PI_AI_EXPORTS = ['PiAiAdapter'];
+
+/** Load a browser Client bundle's factory and return its exports. */
+function loadClientExports(url) {
+  let envelope;
+  const sandbox = { window: { __ModuleLoader__: { load(spec) { envelope = spec; } } }, console, queueMicrotask };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(fileURLToPath(url), 'utf8'), sandbox, { filename: 'client.js' });
+  return envelope.factory(() => ({}));
+}
 
 /** Extract one class body from minified-ish source by brace counting. */
 function classBody(source, name) {
@@ -69,7 +88,13 @@ const clientSource = fs.readFileSync(new URL('../lib/client.js', import.meta.url
 /** Evaluate lib/client.js and capture the slots it asks for. */
 function captureRegistrations() {
   let envelope;
-  const sandbox = { window: { __ModuleLoader__: { load(spec) { envelope = spec; } } }, console };
+  const sandbox = {
+    window: { __ModuleLoader__: { load(spec) { envelope = spec; } } },
+    console,
+    queueMicrotask,
+    setTimeout,
+    clearTimeout,
+  };
   vm.createContext(sandbox);
   vm.runInContext(clientSource, sandbox, { filename: 'lib/client.js' });
 
@@ -101,14 +126,17 @@ const registrations = captureRegistrations();
 const rows = [];
 
 for (const version of VERSIONS) {
+  const slotsClient = new URL('lib/client.js', dir('dsh-client-ui-slots', version));
   const slotsEntry = new URL('lib/index.js', dir('dsh-client-ui-slots', version));
   const settingsEntry = new URL('lib/index.js', dir('dsh-settings', version));
 
   const row = { version, slots: 'n/a', settings: 'n/a', llm: 'n/a', adapter: 'n/a', notes: [] };
 
   // --- slots: does this version's own core accept what we pass? ---
-  if (exists(slotsEntry)) {
-    const { SlotCore } = await import(slotsEntry);
+  if (exists(slotsClient) || exists(slotsEntry)) {
+    // From 0.3 the package root is an empty Host entry; the core lives in the
+    // browser Client bundle, which this harness evaluates with a window stub.
+    const { SlotCore } = exists(slotsClient) ? loadClientExports(slotsClient) : await import(slotsEntry);
     const core = new SlotCore();
     let seated = 0;
     for (const [name, spec] of Object.entries(SEATS)) {
@@ -162,10 +190,20 @@ for (const version of VERSIONS) {
   if (exists(adapterEntry)) {
     const source = fs.readFileSync(adapterEntry, 'utf8');
     const exported = PI_AI_EXPORTS.filter((n) => !new RegExp(`export\\s*\\{[^}]*\\b${n}\\b`).test(source));
-    const body = classBody(source, 'PiAiAdapter') ?? '';
-    // The three image-budget fields and the two map fields our profile carries.
-    const fields = ['maxRequestImageBytes', 'requestImagePixelBudget', 'requestImageMaxBytes', 'configuredMaxTokens', 'modelErrors'];
-    const absent = fields.filter((f) => !new RegExp(`profile\\.${f}\\b`).test(body));
+    // The image-budget fields and the two map fields our profile carries. The
+    // per-image budget count is read by a module-level helper, not the class
+    // body, so the whole file is scanned.
+    const fields = [
+      'maxRequestImageBytes',
+      'requestImagePixelBudget',
+      'maxImageBytes',
+      'requestImageBudgetCount',
+      'maxRequestImages',
+      'imageOffloadCountQuantum',
+      'configuredMaxTokens',
+      'modelErrors',
+    ];
+    const absent = fields.filter((f) => !new RegExp(`profile\\.${f}\\b`).test(source));
     if (exported.length === 0 && absent.length === 0) {
       row.adapter = 'ok';
     } else {
@@ -195,7 +233,11 @@ const bad = rows.filter(
 // Negative control: prove the slots column can fail. The 0.1.0 code addressed
 // the keyed slots with `id`; if that registers cleanly the column is measuring
 // nothing and every "4/4" above is worthless.
-const { SlotCore } = await import(new URL('lib/index.js', dir('dsh-client-ui-slots', VERSIONS[0])));
+const slotsPackage = dir('dsh-client-ui-slots', VERSIONS[0]);
+const slotsClientEntry = new URL('lib/client.js', slotsPackage);
+const { SlotCore } = exists(slotsClientEntry)
+  ? loadClientExports(slotsClientEntry)
+  : await import(new URL('lib/index.js', slotsPackage));
 const control = new SlotCore();
 control.record('plugins.row.config').spec = { kind: 'keyed', scope: 'root' };
 let controlCaught = false;

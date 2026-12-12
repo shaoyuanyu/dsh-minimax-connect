@@ -10,14 +10,19 @@ English: [README.en.md](README.en.md)
 
 ## 兼容性
 
-一个实现，没有版本判断。向下兼容到 `@deepseek-ai/dsh` **0.2.1-rc.2**，实测到 **0.2.1-rc.5**（当前 `latest`）。这条线内 `dsh-llm` / `dsh-settings` / `dsh-client-ui-slots` / `dsh-llm-pi-ai` 四个包的 `lib/` 逐字节相同，所以兼容性不靠分支维持。
+本 fork 面向 `@deepseek-ai/dsh` **0.3.0-rc.1**：`engines.dsh` 声明 `^0.3.0-rc.1`。DSH 0.2 线不再支持——0.3 改动了下面四处插件用到的 surface：
 
-`0.2.2-alpha.*` 是另一条线，不在声明范围内（当前测下来也能跑，但没做保证）。
+- **WebServer 路由鉴权**：0.3 起注册默认 `auth: 'required'`，没有鉴权决策的请求得到 503。七条 `/plugins/dsh-minimax-connect/*` 路由因此显式声明 `auth: 'anonymous'`，并保留原来的 loopback-only 校验。
+- **provider 路由改名**：`minimax` → `minimax-code`。pi-ai 1.9 的目录已经声明了 `minimax` / `minimax-cn`，同名路由会被 `DUPLICATE_DIRECTORY` 拒绝，结果是 provider 能路由但不会出现在模型选择器里。升级后旧会话里存的 `minimax` 选择需要在新 provider 下重新选一次。
+- **pi-ai 1.9 图片预算**：手写的 profile 补齐 `requestImageBudgetCount` / `maxRequestImages` / `imageOffloadCountQuantum`；缺了它们每张图的字节预算会算成 `NaN`。
+- **HMR 重组竞态**：provider 目录改为同步注册，并且异步的 adapter 注册在 fiber 已销毁时直接放弃，避免旧实例晚到的注册占住路由。
+
+React 19 客户端、`settings.section` / `plugins.*.config` / `settings.models.provider-card` 四个 slot 与 `configForms` 命名空间在 0.3.0-rc.1 上均未变化。
 
 ## 安装
 
 ```bash
-dsh plugin --profile desktop add "github:VICqiufeeng/dsh-minimax-connect"
+dsh plugin --profile desktop add "github:shaoyuanyu/dsh-minimax-connect"
 ```
 
 装完**重启 DSH**。插件不写用户补丁层（不碰 `cordis.patch.yml`），卸载时从 `dependencies` 与 `dsh.profile.bundles` 两处移除即可。
@@ -131,7 +136,7 @@ access token 只有 1 小时。关掉桌面客户端后没有别的东西会续�
 - **视频输入只显示不启用**：目录里有，传输层没有对应的内容块类型。
 - **附件上限只显示不拦截**：`max_attachments_count` 来自客户端目录，宿主的附件校验由宿主自己做。
 - **依赖客户端非公开接口**：MiniMax 更新后端点可能变动，端点集中在 `lib/index.js` 顶部注释里便于对照。
-- **图片输入**走宿主的 durable attachment service（0.2 线用 `resolveImageAccess`），缺该服务时回 `UNSUPPORTED_CONTENT`。
+- **图片输入**走宿主的 durable attachment service（0.3 用 `resolveImageAccess`），缺该服务时回 `UNSUPPORTED_CONTENT`。
 - 只测过 **Windows + 国内版（cn）**；区域路径与 `buildEnv` 硬编码在 `defaultAuthFile()`，其它区域需改这一处。
 
 ## 自检

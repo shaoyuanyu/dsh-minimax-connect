@@ -10,14 +10,19 @@ Points-based account: no API key, it spends the subscription's credits. The infe
 
 ## Compatibility
 
-One implementation, no version switches. Backwards compatible to `@deepseek-ai/dsh` **0.2.1-rc.2**, verified through **0.2.1-rc.5** (current `latest`). Inside this line the `lib/` trees of `dsh-llm` / `dsh-settings` / `dsh-client-ui-slots` / `dsh-llm-pi-ai` are byte-identical, which is why compatibility needs no branches.
+This fork targets `@deepseek-ai/dsh` **0.3.0-rc.1** and declares `engines.dsh` as `^0.3.0-rc.1`. The DSH 0.2 line is no longer supported: 0.3 changed four surfaces this plugin uses.
 
-`0.2.2-alpha.*` is a different line and is not part of the claim (it currently runs too, but nothing guarantees it).
+- **WebServer route admission**: registrations default to `auth: 'required'` from 0.3, and a request with no authorization decision answers 503. The seven `/plugins/dsh-minimax-connect/*` routes therefore declare `auth: 'anonymous'` and keep their original loopback-only guard.
+- **Provider route rename**: `minimax` becomes `minimax-code`. The pi-ai 1.9 catalog already declares `minimax` and `minimax-cn` in the configurable-provider directory, so the same route is refused with `DUPLICATE_DIRECTORY` — the provider stays routable but never appears in the model picker. A `minimax` selection stored by an older session has to be picked again under the new provider.
+- **pi-ai 1.9 image budgets**: the hand-built profile now supplies `requestImageBudgetCount`, `maxRequestImages`, and `imageOffloadCountQuantum`; without them the per-image byte budget resolves to `NaN`.
+- **HMR recomposition race**: the provider directory is declared synchronously, and the asynchronous adapter registration gives up once its fiber is disposed, so a late registration from an old instance can no longer squat the route.
+
+The React 19 client, all four slots (`settings.section`, `plugins.bundle.config`, `plugins.row.config`, `settings.models.provider-card`), and the `configForms` namespace are unchanged on 0.3.0-rc.1.
 
 ## Install
 
 ```bash
-dsh plugin --profile desktop add "github:VICqiufeeng/dsh-minimax-connect"
+dsh plugin --profile desktop add "github:shaoyuanyu/dsh-minimax-connect"
 ```
 
 **Restart DSH** afterwards. The plugin does not touch the user patch layer (`cordis.patch.yml`); uninstalling means removing it from `dependencies` and `dsh.profile.bundles`.
@@ -131,7 +136,7 @@ Saving prefers the host's `configForms` (revision-aware, auto-recovers from conf
 - **Video input is displayed, not offered**: the catalogue declares it, the transport has no content-block kind for it.
 - **Attachment caps are displayed, not enforced**: `max_attachments_count` comes from the client's catalogue; the host validates attachments on its own side.
 - **Relies on non-public client endpoints**: MiniMax may change them; the endpoints are collected in a comment at the top of `lib/index.js` for comparison.
-- **Image input** goes through the host's durable attachment service (`resolveImageAccess` on the 0.2 line); without it the adapter answers `UNSUPPORTED_CONTENT`.
+- **Image input** goes through the host's durable attachment service (`resolveImageAccess` on 0.3); without it the adapter answers `UNSUPPORTED_CONTENT`.
 - Only **Windows + the China (cn) region** was tested; the region path and `buildEnv` are hard-coded in `defaultAuthFile()`.
 
 ## Checks

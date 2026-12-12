@@ -2,11 +2,12 @@
   "name": "dsh-minimax-connect",
   "displayName": "DSH Connect MiniMax",
   "description": "Use the MiniMax Code (Mavis) subscription already signed in on this machine as a DSH model provider, with self-renewing credentials, thinking-effort mapping, a points panel, subscription-quota panel and daily check-in.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "VICqiufeeng",
   "type": "module",
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.1"
   },
   "main": "./lib/index.js",
   "exports": {
@@ -64,15 +65,15 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.0 <5.0.0",
-    "@deepseek-ai/dsh-client-locale": ">=0.2.1-rc.2 <0.3",
-    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.1-rc.2 <0.3",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.1-rc.2 <0.3",
-    "@deepseek-ai/dsh-host-webserver": ">=0.2.1-rc.2 <0.3",
-    "@deepseek-ai/dsh-llm": ">=0.2.1-rc.2 <0.3",
-    "@deepseek-ai/dsh-llm-pi-ai": ">=0.2.1-rc.2 <0.3",
-    "@deepseek-ai/dsh-settings": ">=0.2.1-rc.2 <0.3",
+    "@deepseek-ai/dsh-client-locale": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm-pi-ai": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-settings": "^0.3.0-rc.1",
     "@deepseek-ai/schemastery": ">=3.18.5 <4.0.0",
-    "@earendil-works/pi-ai": ">=1.1.0 <2.0.0",
-    "react": "^18.2.0"
+    "@earendil-works/pi-ai": "^1.9.0",
+    "react": "^19.3.1"
   }
 }

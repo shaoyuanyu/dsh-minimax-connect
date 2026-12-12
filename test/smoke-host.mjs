@@ -94,10 +94,10 @@ assert.ok(routes.every((r) => r.kind === 'exact'), 'every route must be exact');
 
 console.log('--- llm registration');
 assert.equal(adapters.length, 1, 'adapter should register');
-assert.deepEqual(adapters[0].providers, ['minimax']);
+assert.deepEqual(adapters[0].providers, ['minimax-code']);
 assert.equal(directories.length, 1, 'directory should register');
 assert.deepEqual(directories[0][0], {
-  provider: 'minimax',
+  provider: 'minimax-code',
   displayName: 'MiniMax Code',
   settingsNs: 'llm-minimax',
   settingsPath: [],
